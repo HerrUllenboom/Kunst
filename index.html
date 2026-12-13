@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- Klangspuren – Konzept und Projekt: Nils Ullenboom. Nutzungsbedingungen und Musikquellen: README.md. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f3ed">
+<title>Klangspuren – Malen nach Gehör</title>
+<style>
+:root{color-scheme:light;--ink:#252a27;--muted:#626862;--paper:#f6f3ed;--line:#d8d9d0;--accent:#405d50}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100svh;display:grid;place-items:center;padding:26px 18px}main{width:min(100%,580px)}header{margin-bottom:28px}.eyebrow{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:650}h1{font-size:clamp(38px,8vw,60px);font-weight:550;letter-spacing:-.055em;line-height:1.04;margin:10px 0 15px}p{margin:0;color:var(--muted)}.panel{background:#fffdf9;border:1px solid var(--line);border-radius:16px;padding:24px}.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}button{font:inherit;cursor:pointer;min-height:52px;border:1px solid var(--line);border-radius:9px;color:var(--ink);background:transparent;touch-action:manipulation}button:focus-visible{outline:3px solid #718c7d;outline-offset:3px}button:disabled{opacity:.42;cursor:default}.choice{text-align:left;padding:16px;display:grid;gap:5px;min-height:102px}.choice strong{font-size:21px;font-weight:650}.choice span{font-size:13px;color:var(--muted)}.choice[aria-pressed=true]{border-color:var(--accent);background:#e8eee8}.choice:not(:disabled):hover{border-color:var(--accent)}.timer{display:flex;align-items:baseline;justify-content:space-between;margin:26px 0 8px}.clock{font-size:47px;font-weight:500;line-height:1.1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.unit{color:var(--muted);font-size:13px}progress{width:100%;height:7px;display:block;border:0;border-radius:20px;appearance:none;background:#e6e5df;overflow:hidden}progress::-webkit-progress-bar{background:#e6e5df}progress::-webkit-progress-value{background:var(--accent)}progress::-moz-progress-bar{background:var(--accent)}#status{min-height:52px;margin:15px 0 8px;font-size:15px}#stop{width:100%;font-size:15px}footer{margin-top:22px;font-size:14px;color:var(--muted)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:360px){.panel{padding:16px}.choice{padding:10px}}
+</style>
+</head>
+<body><main>
+<header><div class="eyebrow">Kunst · Malexperiment</div><h1>Klangspuren</h1><p>Lass deine Malbewegungen von den Klängen leiten. Plane kein Motiv – reagiere auf das, was du hörst.</p></header>
+<section class="panel" aria-label="Audioplayer">
+<div class="choices">
+<button class="choice" id="a" disabled aria-pressed="false"><strong>Klang A</strong><span>▶ &nbsp;40 Sekunden</span></button>
+<button class="choice" id="b" disabled aria-pressed="false"><strong>Klang B</strong><span>▶ &nbsp;40 Sekunden</span></button>
+</div>
+<div class="timer"><div class="clock" id="clock">0:40</div><div class="unit">verbleibende Malzeit</div></div>
+<progress id="progress" value="0" max="40" aria-label="Abgelaufene Malzeit"></progress>
+<p id="status" role="status" aria-live="polite">Aufnahmen werden geladen …</p>
+<button id="stop" disabled>Wiedergabe stoppen</button>
+</section>
+<footer>Male für den zweiten Klang auf einem neuen Blatt. Vergleiche anschließend deine beiden entstandenen Spuren.</footer>
+<audio id="audio" preload="none" playsinline></audio>
+</main>
+<script>
+'use strict';
+// Nur CC0-Aufnahmen eintragen. Startpunkte werden automatisch ausgelost.
+// Die Dateien werden relativ zu dieser index.html geladen.
+const TRACKS = {
+ a: [
+  {file:'audio/a/a01.mp3'},
+  {file:'audio/a/a02.mp3'},
+  {file:'audio/a/a03.mp3'}
+ ],
+ b: [
+  {file:'audio/b/b01.mp3'},
+  {file:'audio/b/b02.mp3'},
+  {file:'audio/b/b03.mp3'}
+ ]
+};
+const SECONDS=40, MIN_START=20, END_MARGIN=50, STORAGE='klangspuren-shuffle-v2';
+const audio=document.querySelector('#audio'), clock=document.querySelector('#clock'), progress=document.querySelector('#progress'), status=document.querySelector('#status'), stopButton=document.querySelector('#stop');
+const buttons={a:document.querySelector('#a'),b:document.querySelector('#b')};
+let pools={a:[],b:[]}, active=null, tick=0, watchdog=0, lastSaved={};
+try{lastSaved=JSON.parse(localStorage.getItem(STORAGE)||'{}')||{}}catch{}
+function shuffle(list){const result=[...list];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]]}return result}
+function pick(key){
+ const ids=pools[key].map(t=>t.file), state=lastSaved[key]||{};
+ let remaining=Array.isArray(state.remaining)?state.remaining.filter(f=>ids.includes(f)):[];
+ if(!remaining.length){remaining=shuffle(ids);if(remaining.length>1&&remaining[0]===state.last){[remaining[0],remaining[1]]=[remaining[1],remaining[0]]}}
+ const file=remaining[0];return {track:pools[key].find(t=>t.file===file),remaining:remaining.slice(1)};
+}
+function remember(key,selection){lastSaved[key]={last:selection.track.file,remaining:selection.remaining};try{localStorage.setItem(STORAGE,JSON.stringify(lastSaved))}catch{}}
+function draw(elapsed){const e=Math.max(0,Math.min(SECONDS,elapsed));clock.textContent='0:'+String(Math.ceil(SECONDS-e)).padStart(2,'0');progress.value=e}
+function syncButtons(){for(const key of ['a','b']){buttons[key].disabled=!!active||!pools[key].length;buttons[key].setAttribute('aria-pressed',String(active?.key===key))}stopButton.disabled=!active}
+function finish(message,completed=false){const prev=active;active=null;clearInterval(tick);clearTimeout(watchdog);audio.pause();audio.removeAttribute('src');audio.load();if(completed)draw(SECONDS);else draw(0);status.textContent=message;syncButtons();return prev}
+function update(){if(!active||!active.started)return;const elapsed=audio.currentTime-active.start;if(elapsed>=SECONDS){finish('Fertig. Lege den Malstab ab. Du kannst nun den anderen Klang starten.',true);return}draw(elapsed)}
+function randomStart(duration){
+ const latest=duration-END_MARGIN;
+ if(!Number.isFinite(duration)||latest<MIN_START)return null;
+ return MIN_START+Math.random()*(latest-MIN_START);
+}
+function start(key){
+ if(active||!pools[key].length)return;
+ const selection=pick(key), track=selection.track;
+ const offset=randomStart(track.duration);
+ if(offset===null){status.textContent='Diese Aufnahme ist zu kurz. Bitte informiere die Lehrkraft.';return}
+ const run={key,start:offset,started:false,positioned:false,selection};active=run;draw(0);syncButtons();status.textContent='Aufnahme wird geladen …';
+ audio.src=track.file;
+ // Verhindert hörbare Töne vor Erreichen des gewählten Startpunkts.
+ audio.muted=true;
+ // play() direkt beim Klick aufrufen: wichtig für Safari/iPadOS.
+ if(run.start>0){try{audio.currentTime=run.start}catch{}}
+ watchdog=setTimeout(()=>{if(active===run&&!run.started)finish('Die Aufnahme lädt zu lange. Bitte versuche es erneut.')},15000);
+ audio.play().catch(()=>{if(active===run)finish('Die Aufnahme konnte nicht gestartet werden. Bitte versuche es erneut.')});
+}
+audio.addEventListener('loadedmetadata',()=>{
+ if(!active)return;
+ if(!Number.isFinite(audio.duration)||audio.duration<MIN_START+END_MARGIN){finish('Diese Aufnahme ist zu kurz. Bitte informiere die Lehrkraft.');return}
+ // Auch bei geänderter Datei muss die Grenze exakt eingehalten werden.
+ if(active.start>audio.duration-END_MARGIN)active.start=randomStart(audio.duration);
+ try{audio.currentTime=active.start;active.positioned=true}catch{finish('Der Startpunkt konnte nicht gewählt werden.')}
+});
+function beginIfReady(){
+ if(!active||!active.positioned||audio.seeking||audio.paused||audio.readyState<2)return;
+ if(!active.started){
+  if(audio.currentTime<active.start-.05||audio.currentTime>active.start+.5){try{audio.currentTime=active.start}catch{finish('Der Startpunkt konnte nicht gewählt werden.')}return}
+  audio.muted=false;active.started=true;clearTimeout(watchdog);remember(active.key,active.selection);tick=setInterval(update,50);
+ }
+ status.textContent='Jetzt malen – folge dem Klang.';update();
+}
+for(const event of ['playing','seeked','canplay'])audio.addEventListener(event,beginIfReady);
+audio.addEventListener('waiting',()=>{if(active)status.textContent='Die Aufnahme wird nachgeladen …'});
+audio.addEventListener('timeupdate',update);
+audio.addEventListener('ended',()=>{if(active){if(audio.currentTime-active.start>=SECONDS-.15)finish('Fertig. Lege den Malstab ab.',true);else finish('Die Aufnahme endete zu früh. Bitte informiere die Lehrkraft.')}});
+audio.addEventListener('error',()=>{if(active)finish('Die Audiodatei ist nicht verfügbar. Bitte informiere die Lehrkraft.')});
+buttons.a.addEventListener('click',()=>start('a'));buttons.b.addEventListener('click',()=>start('b'));stopButton.addEventListener('click',()=>finish('Wiedergabe gestoppt. Wähle einen Klang, um neu zu beginnen.'));
+// Metadaten lesen, damit fehlende, defekte und zu kurze Dateien vor der Auswahl ausscheiden.
+function inspect(track){return new Promise(resolve=>{
+ const probe=new Audio();probe.preload='metadata';
+ let done=false;const timer=setTimeout(()=>complete(null),20000);
+ function complete(result){if(done)return;done=true;clearTimeout(timer);probe.onloadedmetadata=null;probe.onerror=null;probe.removeAttribute('src');probe.load();resolve(result)}
+ probe.onloadedmetadata=()=>{const duration=probe.duration;complete(Number.isFinite(duration)&&duration>=MIN_START+END_MARGIN?{...track,duration}:null)};
+ probe.onerror=()=>complete(null);probe.src=track.file;probe.load();
+})}
+(async()=>{await Promise.all(['a','b'].map(async key=>{pools[key]=(await Promise.all(TRACKS[key].map(inspect))).filter(Boolean)}));syncButtons();status.textContent=pools.a.length&&pools.b.length?'Wähle einen Klang, sobald du bereit bist.':pools.a.length||pools.b.length?'Eine Sammlung enthält keine passende Aufnahme. Der verfügbare Klang kann gestartet werden.':'Keine passenden Audiodateien gefunden. Bitte informiere die Lehrkraft.'})();
+</script></body></html>
